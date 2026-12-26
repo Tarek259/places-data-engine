@@ -46,8 +46,8 @@ EXCLUDES = [
 ]
 
 a = Analysis(
-    ["packaging/entry_desktop.py"],
-    pathex=["src"],
+    ["entry_desktop.py"],
+    pathex=["../src"],
     binaries=[],
     datas=[],
     hiddenimports=hiddenimports,
