@@ -34,7 +34,7 @@ jobs:
     name: App bundle (macos-14, arm64)
     needs: test
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-15
+    runs-on: getmac
     steps:
       - uses: actions/checkout@v4
 
