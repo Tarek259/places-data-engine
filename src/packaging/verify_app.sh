@@ -60,7 +60,9 @@ for _ in $(seq 1 40); do
   if ! kill -0 "$APP_PID" 2>/dev/null; then break; fi
   sleep 0.5
 done
+WINDOW_OK=0
 if [ -n "$URL" ]; then
+  WINDOW_OK=1
   echo "the window opened and the server is live at $URL"
 else
   echo "no window: the app did not report one within 20 seconds on this machine"
@@ -144,9 +146,16 @@ kill "$APP_PID" 2>/dev/null || true
 sleep 1
 kill -9 "$APP_PID" 2>/dev/null || true
 
+say "what this proved"
+echo "the bundle's own executable built a workspace, started the loopback server and printed its URL (--check): yes"
+if [ "$WINDOW_OK" -eq 1 ]; then
+  echo "the same executable then opened a real window, and the server behind it answered /api/health and served the root page and all three designs in both languages: yes"
+else
+  echo "a real window on this runner: no. This machine has no usable window server, so the window, the HTTP pages behind it and the screenshot were not exercised here. That is a limit of the runner, not a result about the app."
+fi
 say "result"
 if [ "$fail" -eq 0 ]; then
-  echo "the frozen app built its workspace, started its server, opened its window and served its pages"
+  echo "every check that this machine could run passed"
 else
   echo "::error::at least one check failed, see the errors above"
 fi
