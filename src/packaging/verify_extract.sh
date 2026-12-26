@@ -160,14 +160,20 @@ if [ -n "$JOB_ID" ]; then
   python3 - "$WORK/places.json" <<'PY'
 import json, sys
 try:
-    rows = json.load(open(sys.argv[1]))
+    payload = json.load(open(sys.argv[1]))
 except Exception as exc:
     print(f"export unreadable: {exc}")
     raise SystemExit
+if isinstance(payload, dict):
+    rows = payload.get("places") or []
+    if "count" in payload:
+        print(f"export says: {payload['count']} places")
+else:
+    rows = payload or []
 print(f"exported rows: {len(rows)}")
 for row in rows[:5]:
     print("  ", row.get("source_id"), "|", row.get("name"), "|", row.get("category"),
-          "|", row.get("address"))
+          "|", row.get("address"), "|", row.get("attribution"))
 PY
 fi
 python3 - "$DB" "$JOB_ID" <<'PY'
