@@ -1,0 +1,72 @@
+name: Extraction (macOS)
+
+# Manual only: this runs one real extraction through the built .app on a real
+# Apple Silicon runner, to answer a question the packaging check cannot — does
+# the app actually collect places? One source, one category, one small area,
+# one job, a deadline, and a job timeout so it can never run to the runner's
+# limit. It never runs on a push.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    name: Real extraction (macOS arm64)
+    runs-on: getmac
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv 0.14.0
+        run: curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
+
+      - name: Sync the frozen environment with the desktop extra
+        working-directory: src
+        run: uv sync --frozen --extra desktop
+
+      - name: Build the .app
+        working-directory: src
+        run: ./packaging/build_macos_app.sh
+
+      - name: Run one real extraction through the .app
+        working-directory: src
+        env:
+          OUTCOME_FILE: ${{ runner.temp }}/pde-extract-outcome
+        run: bash ./packaging/verify_extract.sh
+
+      - name: State the outcome
+        if: always()
+        env:
+          OUTCOME_FILE: ${{ runner.temp }}/pde-extract-outcome
+        run: |
+          set -euo pipefail
+          if [ ! -f "$OUTCOME_FILE" ]; then
+            echo "::error::the extraction check produced no outcome, so nothing is proven; see the step above"
+            exit 1
+          fi
+          outcome="$(cat "$OUTCOME_FILE")"
+          echo "outcome: $outcome"
+          case "$outcome" in
+            collected)
+              echo "the app collected places from a live source and stored them in its own workspace; the numbers are in the step above"
+              ;;
+            refused)
+              echo "::error::the source refused this request from the runner's address. The app did not fail: it asked correctly and recorded the refusal. This run proves nothing about collection either way."
+              exit 1
+              ;;
+            empty)
+              echo "::error::the job completed but accepted no places, so collection is not proven"
+              exit 1
+              ;;
+            stalled)
+              echo "::error::the job was still running at the deadline and was cancelled; the app did not finish"
+              exit 1
+              ;;
+            *)
+              echo "::error::the app itself failed; see the errors above"
+              exit 1
+              ;;
+          esac
