@@ -90,7 +90,7 @@ coll = COLLECT(
 app = BUNDLE(
     coll,
     name=f"{APP_NAME}.app",
-    icon="packaging/PlacesDataEngine.icns",
+    icon="PlacesDataEngine.icns",
     bundle_identifier=BUNDLE_ID,
     info_plist={
         "CFBundleName": APP_NAME,
