@@ -74,7 +74,9 @@ fi
 
 if [ -n "$URL" ]; then
   say "3. the running bundle answers HTTP"
-  base="${URL%%/\?*}"
+  base="${URL%%\?*}"
+  case "$base" in */) ;; *) base="$base/" ;; esac
+  echo "asking ${base}api/health"
   if curl -fsS --max-time 10 "${base}api/health" > "$WORK/health.json" 2> "$WORK/health.err"; then
     echo "health: $(cat "$WORK/health.json")"
   else
