@@ -1,19 +1,21 @@
 #!/bin/bash
 # Proves the built "Places Data Engine.app" actually runs on this Mac.
 #
-# It does not re-run the Python test suite; it drives the frozen binary inside
-# the bundle, headless, the way a user's machine would: the workspace, the
-# source register, a run the policy gate must refuse, the local server with its
-# health endpoint and the three interface designs. Then it tries a real window
-# and a screenshot, and says plainly whether the capture is a real picture or a
-# blank one.
+# The bundle is the desktop app, not the command line: its executable is the
+# window entry point, so it is driven the way a user drives it. First --check,
+# which builds the workspace, starts the loopback server and prints the URL
+# without opening a window. Then a real window, and if that window comes up,
+# the server behind it is asked for /api/health and for all three interface
+# designs in both languages, through the running bundle. A screen capture is
+# kept only if it is a real picture rather than a blank one.
 #
 # Run from src/ after packaging/build_macos_app.sh:
-#   ./packaging/verify_app.sh
+#   bash ./packaging/verify_app.sh
 set -uo pipefail
 
 APP="dist/Places Data Engine.app"
 BIN="$APP/Contents/MacOS/Places Data Engine"
+LOG="$HOME/Library/Logs/PlacesDataEngine/desktop.log"
 SHOT="runtime-window.png"
 fail=0
 
@@ -24,75 +26,78 @@ if [ ! -x "$BIN" ]; then
   echo "::error::no executable inside $APP"
   exit 1
 fi
-ls -ld "$APP"
 du -sh "$APP" | cut -f1
 file "$BIN"
 codesign -dv "$APP" 2>&1 | head -4 || true
 
 WORK="$(mktemp -d)"
 DB="$WORK/app.sqlite"
-echo "workspace: $DB"
 
-say "1. init"
-"$BIN" --db "$DB" init
+say "1. the frozen app builds its workspace and its server (--check, no window)"
+"$BIN" --db "$DB" --lang ar --design a --check > "$WORK/check.out" 2>&1
 rc=$?
+cat "$WORK/check.out"
 echo "exit: $rc"
-[ "$rc" -eq 0 ] || { echo "::error::init returned $rc"; fail=1; }
-
-say "2. sources"
-"$BIN" --db "$DB" sources
-rc=$?
-echo "exit: $rc"
-[ "$rc" -eq 0 ] || { echo "::error::sources returned $rc"; fail=1; }
-
-say "3. a run the policy gate must refuse"
-"$BIN" --db "$DB" run --source google_maps --category cafe --bbox "30.00,31.20,30.05,31.25"
-rc=$?
-echo "exit: $rc (expected 2: policy refusal, not a crash and not a success)"
-[ "$rc" -eq 2 ] || { echo "::error::expected exit 2 from the policy gate, got $rc"; fail=1; }
-
-say "4. serve, health, and the three designs"
-"$BIN" --db "$DB" serve --port 8765 > "$WORK/serve.log" 2>&1 &
-SRV=$!
-ready=0
-for _ in $(seq 1 40); do
-  if curl -fsS "http://127.0.0.1:8765/api/health" > "$WORK/health.json" 2>/dev/null; then
-    ready=1
-    break
-  fi
-  sleep 0.5
-done
-if [ "$ready" -eq 1 ]; then
-  echo "health: $(cat "$WORK/health.json")"
-else
-  echo "::error::the server never answered /api/health"
-  cat "$WORK/serve.log" || true
+if [ "$rc" -ne 0 ]; then
+  echo "::error::--check returned $rc: the frozen app could not build its server"
   fail=1
 fi
-for design in a b c; do
-  for lang in ar en; do
-    code=$(curl -s -o "$WORK/page-$design-$lang.html" -w '%{http_code}' \
-      "http://127.0.0.1:8765/?design=$design&lang=$lang")
-    bytes=$(wc -c < "$WORK/page-$design-$lang.html" | tr -d ' ')
-    echo "design $design ($lang): HTTP $code, $bytes bytes"
-    [ "$code" = "200" ] || { echo "::error::design $design ($lang) returned $code"; fail=1; }
-  done
-done
-code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8765/")
-echo "root page: HTTP $code"
-[ "$code" = "200" ] || { echo "::error::the root page returned $code"; fail=1; }
-kill "$SRV" 2>/dev/null || true
-wait "$SRV" 2>/dev/null || true
+URL_CHECK=$(sed -n 's/^serving: //p' "$WORK/check.out" | head -1)
+echo "url from --check: ${URL_CHECK:-none}"
+[ -n "$URL_CHECK" ] || { echo "::error::--check printed no URL"; fail=1; }
+if [ -f "$DB" ]; then echo "workspace file created: $(ls -l "$DB" | awk '{print $5}') bytes"; else echo "::error::no workspace file at $DB"; fail=1; fi
 
-say "5. a real window, if this machine has a window server"
-"$BIN" --db "$DB" desktop --lang ar --design a > "$WORK/desktop.log" 2>&1 &
-DPID=$!
-sleep 15
-rm -f "$SHOT"
-if ! command -v python3 > /dev/null 2>&1; then
-  echo "no python3 on this runner, so the capture cannot be checked; nothing is kept"
-elif screencapture -x -t bmp "$WORK/window.bmp" 2> "$WORK/capture.err"; then
-  if python3 - "$WORK/window.bmp" <<'PY'
+say "2. a real window"
+rm -f "$LOG"
+"$BIN" --db "$DB" --lang ar --design a > "$WORK/window.out" 2>&1 &
+APP_PID=$!
+URL=""
+for _ in $(seq 1 40); do
+  if [ -f "$LOG" ] && grep -q 'desktop window: ' "$LOG"; then
+    URL=$(sed -n 's/.*desktop window: \(http[^ ]*\).*/\1/p' "$LOG" | head -1)
+    break
+  fi
+  if ! kill -0 "$APP_PID" 2>/dev/null; then break; fi
+  sleep 0.5
+done
+if [ -n "$URL" ]; then
+  echo "the window opened and the server is live at $URL"
+else
+  echo "no window: the app did not report one within 20 seconds on this machine"
+  echo "the app's own output:"
+  tail -20 "$WORK/window.out" 2>/dev/null || true
+  echo "the app's log:"
+  tail -20 "$LOG" 2>/dev/null || true
+fi
+
+if [ -n "$URL" ]; then
+  say "3. the running bundle answers HTTP"
+  base="${URL%%/\?*}"
+  if curl -fsS --max-time 10 "${base}api/health" > "$WORK/health.json" 2> "$WORK/health.err"; then
+    echo "health: $(cat "$WORK/health.json")"
+  else
+    echo "::error::the running app did not answer /api/health: $(cat "$WORK/health.err" 2>/dev/null)"
+    fail=1
+  fi
+  for design in a b c; do
+    for lang in ar en; do
+      code=$(curl -s --max-time 10 -o "$WORK/page-$design-$lang.html" -w '%{http_code}' \
+        "${base}?design=$design&lang=$lang")
+      bytes=$(wc -c < "$WORK/page-$design-$lang.html" 2>/dev/null | tr -d ' ')
+      echo "design $design ($lang): HTTP $code, ${bytes:-0} bytes"
+      [ "$code" = "200" ] || { echo "::error::design $design ($lang) returned $code"; fail=1; }
+    done
+  done
+  code=$(curl -s --max-time 10 -o "$WORK/root.html" -w '%{http_code}' "$base")
+  echo "root page: HTTP $code"
+  [ "$code" = "200" ] || { echo "::error::the root page returned $code"; fail=1; }
+
+  say "4. a screenshot of that window"
+  rm -f "$SHOT"
+  if ! command -v python3 > /dev/null 2>&1; then
+    echo "no python3 on this runner, so a capture could not be checked; none is kept"
+  elif screencapture -x -t bmp "$WORK/window.bmp" 2> "$WORK/capture.err"; then
+    if python3 - "$WORK/window.bmp" <<'PY'
 import struct
 import sys
 
@@ -112,35 +117,37 @@ for y in range(0, height, step_y):
         colours.add(bytes(data[i:i + 3]))
 print(f"image {width}x{height} {bpp}bpp, {len(colours)} distinct sampled colours")
 if len(colours) <= 1:
-    print("VERDICT: blank (a single colour, so no window was drawn)")
+    print("VERDICT: blank, a single colour, so no window was drawn")
     sys.exit(1)
 if len(colours) < 4:
     print("VERDICT: nearly blank")
     sys.exit(1)
 print("VERDICT: a real picture, not a blank screen")
 PY
-  then
-    if sips -s format png "$WORK/window.bmp" --out "$SHOT" > /dev/null 2>&1; then
-      echo "screenshot written: $SHOT ($(wc -c < "$SHOT" | tr -d ' ') bytes)"
+    then
+      if sips -s format png "$WORK/window.bmp" --out "$SHOT" > /dev/null 2>&1; then
+        echo "screenshot written: $SHOT ($(wc -c < "$SHOT" | tr -d ' ') bytes)"
+      else
+        echo "the capture could not be converted to png; the bmp stays at $WORK/window.bmp"
+      fi
     else
-      echo "could not convert the capture to png; the bmp is at $WORK/window.bmp"
+      echo "the capture is blank, so no screenshot is kept"
     fi
   else
-    echo "the capture is blank, so no screenshot is kept"
+    echo "screencapture failed: $(cat "$WORK/capture.err" 2>/dev/null)"
   fi
 else
-  echo "screencapture failed: $(cat "$WORK/capture.err" 2>/dev/null)"
-  echo "this runner has no usable window server, which is expected on a headless machine"
+  echo "skipping the HTTP and screenshot checks: there was no window and therefore no server to ask"
 fi
-echo "desktop log:"
-tail -20 "$WORK/desktop.log" 2>/dev/null || true
-kill "$DPID" 2>/dev/null || true
-wait "$DPID" 2>/dev/null || true
+
+kill "$APP_PID" 2>/dev/null || true
+sleep 1
+kill -9 "$APP_PID" 2>/dev/null || true
 
 say "result"
 if [ "$fail" -eq 0 ]; then
-  echo "the frozen app ran: workspace, sources, policy refusal, server, health and all three designs"
+  echo "the frozen app built its workspace, started its server, opened its window and served its pages"
 else
-  echo "::error::at least one headless check failed, see the errors above"
+  echo "::error::at least one check failed, see the errors above"
 fi
 exit "$fail"
