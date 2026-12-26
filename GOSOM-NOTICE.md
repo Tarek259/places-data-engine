@@ -1,0 +1,5 @@
+# GOSOM-NOTICE
+
+Gosom (`github.com/gosom/google-maps-scraper`, with its scraper engine `github.com/gosom/scrapemate`) is used here unmodified as a library behind `workers/gosom/main.go`, is licensed under the MIT License, and is pinned at commit `0c97c9234ead3cbd1f4d7c7326916129fae9a95f` (tag v1.33.0, module `go 1.27.5`); the pin is what the worker was built and exercised against, `workers/gosom/go.mod` points at it through the relative path `./third_party/google-maps-scraper` so the exact commit travels with the source, and MIT requires that the copyright notice and permission notice be kept with any copy or substantial portion of the software, so when you clone that commit into `third_party/` keep its `LICENSE` file in place and do not strip it from anything you redistribute. Nothing in this archive relicenses Gosom, and the Places Data Engine's own source carries no license grant from the owner yet.
+
+ملاحظة بالعربية: Gosom بترخيص MIT ومثبت على الـcommit أعلاه. عند نسخه إلى `third_party/google-maps-scraper` أبقِ ملف `LICENSE` الخاص به معه، ولا تحذفه من أي نسخة تعيد توزيعها.

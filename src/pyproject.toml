@@ -1,0 +1,57 @@
+[project]
+name = "places-data-engine"
+version = "1.0.0"
+description = "Places Data Engine v1 — local-first POI collection engine (Architecture v1.8) + spike evidence workspace."
+requires-python = "==3.14.*"
+# Runtime dependencies are what the running engine actually imports: the
+# standard library and httpx, nothing else. Everything the S02 spike and the
+# browser transport need lives in the optional extras below, so a default
+# `uv sync` no longer installs 344 MB of browser automation the engine never
+# imports (playwright, patchright, curl_cffi, pulled by scrapling[fetchers]).
+dependencies = [
+    # HTTPX exception slot only (see RUNTIME_CONTRACTS.md). No orjson (unpatched CVEs).
+    "httpx>=0.29",
+]
+
+[project.optional-dependencies]
+# S02 decoder fixtures: equivalent-strictness comparison of msgspec, Pydantic
+# and the stdlib reference decoder (spikes/s02/models.py).
+spikes = [
+    "msgspec>=0.23",
+    "pydantic>=2.14",
+]
+# The desktop shell: pywebview only, which drives the OS webview (WKWebView on
+# macOS, WebView2 on Windows). It does not bundle a browser engine.
+desktop = [
+    "pywebview>=6.2.1",
+]
+# Scrapling fetchers and the browser transport used by the S02 evidence runner
+# and by scripts/env_inventory.py. Pinned exactly per Handoff v1.5 evidence;
+# fetcher extras only (no ai/rag/shell). This extra is heavy by design: it
+# brings Chromium automation, and the desktop bundle must not include it.
+browser = [
+    "scrapling[fetchers]==0.5.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pip-audit>=2.7",
+]
+
+[tool.uv]
+required-version = "==0.14.0"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["spikes", "src/places_data_engine"]
+
+[project.scripts]
+places-data-engine = "places_data_engine.cli:main"
+places-data-engine-desktop = "places_data_engine.desktop:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]

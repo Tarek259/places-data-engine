@@ -1,0 +1,40 @@
+# Data and runtime state: a database is the user's, never the repo's.
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+places_data/
+
+# Per-user state written by the desktop shell
+Library/Application Support/PlacesDataEngine/
+Library/Logs/PlacesDataEngine/
+.places-data-engine/
+*.log
+
+# Secrets and signing material
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.cer
+*.crt
+*.mobileprovision
+
+# Build output
+build/
+dist/
+*.egg-info/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Evidence folders quote absolute paths from the build machine
+evidence/
+src/evidence/
+
+# OS noise
+.DS_Store
