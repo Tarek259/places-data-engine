@@ -104,7 +104,7 @@ jobs:
           retention-days: 14
       - name: Verify the .app runs on this Mac
         working-directory: src
-        run: ./packaging/verify_app.sh
+        run: bash ./packaging/verify_app.sh
 
       - name: Upload the window screenshot, if one was captured
         if: always()
