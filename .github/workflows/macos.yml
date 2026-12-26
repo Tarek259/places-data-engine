@@ -102,3 +102,14 @@ jobs:
           path: src/dist/PlacesDataEngine-*.zip
           if-no-files-found: error
           retention-days: 14
+      - name: Verify the .app runs on this Mac
+        working-directory: src
+        run: ./packaging/verify_app.sh
+
+      - name: Upload the window screenshot, if one was captured
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-window
+          path: src/runtime-window.png
+          if-no-files-found: ignore
